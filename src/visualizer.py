@@ -1,43 +1,104 @@
 import networkx as nx
-import matplotlib.pyplot as plt
+from pyvis.network import Network
+import os
 
-def visualize_network(G, save_path=None):
-    """Visualiza a rede de causa e efeito."""
+def visualize_network(G, save_path="output/network_visualization.html"):
+    """
+    Gera a visualização usando o template robusto fornecido pelo usuário.
+    """
     if not G or G.number_of_nodes() == 0:
         print("Grafo vazio, não é possível gerar visualização.")
         return
 
-    plt.figure(figsize=(18, 12))
+    print(f"INFO: Preparando visualização para {G.number_of_nodes()} nós...")
+
+    # --- PASSO 1: Enriquecimento do Grafo (Preparar dados visuais) ---
+    # Como vamos usar from_nx, precisamos injetar os atributos visuais direto no NetworkX
     
-    # Usa um layout que tenta evitar sobreposição
+    # 1.1 Detecção de Comunidades (para colorir por grupos)
     try:
-        pos = nx.nx_agraph.graphviz_layout(G, prog='neato')
-    except ImportError:
-        print("PyGraphviz não encontrado. Usando spring_layout.")
-        pos = nx.spring_layout(G, k=3, iterations=50, seed=42)
+        # Tenta detectar comunidades para colorir clusters automaticamente
+        communities = nx.community.greedy_modularity_communities(G.to_undirected())
+        group_map = {}
+        for i, community in enumerate(communities):
+            for node in community:
+                group_map[node] = i
+    except:
+        # Fallback se falhar
+        group_map = {node: 0 for node in G.nodes()}
 
-    node_sizes = [len(node) * 100 for node in G.nodes()]
+    # 1.2 Cálculo de Centralidade (para definir o tamanho dos nós)
+    degrees = dict(G.degree())
     
-    nx.draw_networkx_nodes(G, pos, node_color='skyblue', node_size=node_sizes, alpha=0.8)
-    
-    edges = G.edges(data=True)
-    weights = [d['weight'] for u, v, d in edges]
-    # Normaliza a espessura das arestas para melhor visualização
-    max_weight = max(weights) if weights else 1
-    edge_widths = [w / max_weight * 4.0 + 0.5 for w in weights]
+    # Atualiza cada nó no NetworkX com atributos que o PyVis entende
+    for node in G.nodes():
+        # 'value' define o tamanho do nó na visualização (usado nas options de scaling)
+        degree = degrees.get(node, 1)
+        group_id = group_map.get(node, 0)
+        
+        # Injetamos os atributos diretamente no nó do NetworkX
+        G.nodes[node]['value'] = degree
+        G.nodes[node]['group'] = group_id
+        G.nodes[node]['title'] = f"{node} (Conexões: {degree})" # Tooltip
+        G.nodes[node]['label'] = node
 
-    nx.draw_networkx_edges(
-        G, pos, width=edge_widths, alpha=0.6, edge_color='gray', 
-        arrows=True, arrowstyle='->', arrowsize=15
-    )
+    # --- PASSO 2: Configuração e Geração (Seu Código) ---
     
-    nx.draw_networkx_labels(G, pos, font_size=8, font_weight='bold')
+    # Cria a rede (notebook=True costuma ajudar na compatibilidade de templates locais)
+    net = Network(height="800px", width="100%", bgcolor="#222222", font_color="white", notebook=True, directed=True)
     
-    plt.title("Rede Causal de Entidades de Saúde", size=20)
-    plt.axis('off')
-    
-    if save_path:
-        plt.savefig(save_path, dpi=300, bbox_inches='tight')
-        print(f"Visualização da rede salva em: {save_path}")
-    
-    plt.show()
+    # Importa o grafo já enriquecido
+    net.from_nx(G)
+
+    # Suas opções robustas (JSON)
+    net.set_options("""
+    var options = {
+      "nodes": {
+        "borderWidth": 2,
+        "scaling": {
+          "min": 15,
+          "max": 50,
+          "label": { "min": 14, "max": 30, "drawThreshold": 12, "maxVisible": 30 }
+        },
+        "font": {
+          "size": 14,
+          "face": "Tahoma"
+        }
+      },
+      "edges": {
+        "color": {
+          "inherit": "from"
+        },
+        "smooth": {
+          "type": "continuous"
+        },
+        "scaling":{
+          "min": 1,
+          "max": 15
+        }
+      },
+      "physics": {
+        "barnesHut": {
+          "gravitationalConstant": -20000,
+          "centralGravity": 0.1,
+          "springLength": 250
+        },
+        "maxVelocity": 50,
+        "minVelocity": 0.75,
+        "stabilization": {
+          "enabled": true,
+          "iterations": 1000
+        }
+      }
+    }
+    """)
+
+    # --- PASSO 3: Salvar ---
+    try:
+        # Garante que o diretório existe (caso o path venha com pastas)
+        os.makedirs(os.path.dirname(save_path), exist_ok=True)
+        
+        net.save_graph(save_path)
+        print(f"INFO: Network visualization saved to '{save_path}'. Open this file in your browser.")
+    except Exception as e:
+        print(f"ERROR: Failed to save the graph: {e}")

@@ -33,16 +33,16 @@ def main():
     relationships_df = save_relationships_to_csv(relationships, extractor.nlp, os.path.join(output_folder, "causal_relationships.csv"))
     generate_summary_report(relationships_df, entities, len(relationships), os.path.join(output_folder, "relatorio_analise_causal.txt"))
     
-    #print("\n=== 4. CONSTRUINDO GRAFO E REDE BAYESIANA ===")
-    #G = build_network_graph(relationships, entities)
-    #bn_model, selected_entities = create_bayesian_network(relationships)
+    print("\n=== 4. CONSTRUINDO GRAFO E REDE BAYESIANA ===")
+    G = build_network_graph(relationships, entities)
+    bn_model, selected_entities = create_bayesian_network(relationships)
     
     # Salva as entidades principais
-    #save_entities_to_csv(selected_entities, os.path.join(output_folder, "top_entities.csv"))
+    save_entities_to_csv(selected_entities, os.path.join(output_folder, "top_entities.csv"))
 
     # 5. Visualização da Rede
-    #print("\n=== 5. GERANDO VISUALIZAÇÃO DA REDE ===")
-    #visualize_network(G, os.path.join(output_folder, "network_visualization.png"))
+    print("\n=== 5. GERANDO VISUALIZAÇÃO DA REDE ===")
+    visualize_network(G, os.path.join(output_folder, "bayesian_network.html"))
     
     print(f"\n=== RESULTADOS FINAIS ===")
     print(f"Entidades encontradas: {len(entities)}")
