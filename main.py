@@ -4,6 +4,7 @@ from src.data_processor import process_corpus
 from src.causal_extractor import CausalExtractor
 from src.reporter import generate_summary_report, save_relationships_to_csv, save_entities_to_csv
 from src.network_builder import build_network_graph, create_bayesian_network
+from src.network_builder_pickle import create_trained_bayesian_network
 from src.visualizer import visualize_network
 
 def main():
@@ -35,24 +36,26 @@ def main():
     
     print("\n=== 4. CONSTRUINDO GRAFO E REDE BAYESIANA ===")
     G = build_network_graph(relationships, entities)
-    bn_model, selected_entities = create_bayesian_network(relationships)
+    # bn_model, selected_entities = create_bayesian_network(relationships)
+    bn_model, selected_entities = create_trained_bayesian_network(relationships)
+    
     
     # Salva as entidades principais
     save_entities_to_csv(selected_entities, os.path.join(output_folder, "top_entities.csv"))
 
     # 5. Visualização da Rede
     print("\n=== 5. GERANDO VISUALIZAÇÃO DA REDE ===")
-    visualize_network(G, os.path.join(output_folder, "bayesian_network.html"))
+    visualize_network(G, os.path.join(output_folder, "bayesian_network.html"))   
     
     print(f"\n=== RESULTADOS FINAIS ===")
     print(f"Entidades encontradas: {len(entities)}")
     print(f"Relacionamentos extraídos: {len(relationships)}")
-    #print(f"Entidades principais: {selected_entities[:10]}")
+    print(f"Entidades principais: {selected_entities[:10]}")
     print(f"\nArquivos gerados na pasta '{output_folder}':")
     print(f"- causal_relationships.csv: Relações causa-efeito")
-    #print(f"- top_entities.csv: Principais entidades")
+    print(f"- top_entities.csv: Principais entidades")
     print(f"- relatorio_analise_causal.txt: Relatório completo")
-    #print(f"- network_visualization.png: Visualização da rede")
+    print(f"- network_visualization.png: Visualização da rede")
 
 if __name__ == "__main__":
     main()
