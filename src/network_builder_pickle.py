@@ -2,10 +2,9 @@ import networkx as nx
 from collections import defaultdict
 from pgmpy.models import DiscreteBayesianNetwork
 from pgmpy.factors.discrete import TabularCPD
-import pickle # Para salvar o arquivo
+import pickle
 
 def build_network_graph(relationships, entities):
-    """Constrói um grafo NetworkX a partir das relações (Apenas visualização)."""
     G = nx.DiGraph()
     for entity in entities:
         G.add_node(entity)
@@ -20,12 +19,22 @@ def build_network_graph(relationships, entities):
         
     return G
 
+def remove_cycles_from_relationships(relationships):
+    G = nx.DiGraph()
+    G.add_edges_from(relationships)
+    
+    while True:
+        try:
+            cycle = nx.find_cycle(G, orientation='original')
+            edge_to_remove = cycle[-1][:2]  # (source, target)
+            G.remove_edge(*edge_to_remove)
+            print(f"  ⚠ Removendo aresta {edge_to_remove} para quebrar ciclo")
+        except nx.NetworkXNoCycle:
+            break
+    
+    return list(G.edges())
+
 def create_trained_bayesian_network(relationships, output_file="output/bayesian_network_model.pkl", top_n_entities=20):
-    """
-    Cria a estrutura E preenche as tabelas de probabilidade (CPDs) 
-    para tornar o modelo funcional e exportável.
-    """
-    # 1. Filtra as top entidades (igual ao seu código original)
     entity_freq = defaultdict(int)
     for cause, effect in relationships:
         entity_freq[cause] += 1
@@ -39,58 +48,40 @@ def create_trained_bayesian_network(relationships, output_file="output/bayesian_
         if cause in selected_entities and effect in selected_entities and cause != effect
     ]
     
+    print("  Verificando e removendo ciclos...")
+    acyclic_relationships = remove_cycles_from_relationships(filtered_relationships)
+    print(f"  Relações após remoção de ciclos: {len(acyclic_relationships)}")
+    
     try:
-        model = DiscreteBayesianNetwork(filtered_relationships)
+        model = DiscreteBayesianNetwork(acyclic_relationships)
     except ValueError as e:
-        print(f"Erro de ciclo detectado ou estrutura inválida: {e}")
-        # Se houver ciclo, tentamos criar sem arestas e adicionar depois (avançado)
-        # Mas para agora, vamos retornar erro limpo
+        print(f"Erro crítico ao criar rede: {e}")
         return None, []
     
-    # Se houver nós isolados nos top entities que não entraram em relações, adicione-os
-    # (Embora o filtro acima provavelmente evite isso, é bom garantir)
-    existing_nodes = set(model.nodes())
-    for entity in selected_entities:
-        if entity not in existing_nodes:
-            model.add_node(entity)
+    selected_entities = list(model.nodes())
 
     print(f"Estrutura criada com {len(model.nodes())} nós. Gerando probabilidades sintéticas...")
 
-    # 3. A Mágica: Criar CPDs Sintéticas
-    # Como não temos dados de pacientes, assumimos lógica booleana (0=Ruim/Ausente, 1=Bom/Presente)
-    # Lógica: Se os pais são "Bons", a chance do filho ser "Bom" aumenta.
+    # Se os pais são "Bons", a chance do filho ser "Bom" aumenta.
     
     for node in model.nodes():
         parents = list(model.get_parents(node))
         
         if not parents:
-            # Nó Raiz (sem pais): Assumimos 50% de chance para cada estado (0, 1)
             cpd = TabularCPD(variable=node, variable_card=2, values=[[0.5], [0.5]])
             
-        else:
-            # Nó Filho: Criamos uma tabela onde a presença dos pais aumenta a probabilidade do filho
-            # Lógica simples: Se TODOS os pais forem 0, filho tem alta chance de ser 0.
-            # Se pais forem 1, filho tem alta chance de ser 1.
-            
+        else:            
             n_parents = len(parents)
-            combinations = 2 ** n_parents # Total de combinações T/F dos pais
+            combinations = 2 ** n_parents
             
-            # Vamos criar probabilidades simples. 
-            # Ex: Se pai é presente, filho tem 80% de chance de ser presente.
-            # Esta lógica pode ser refinada, mas serve para fazer a API rodar.
             probs_false = [] 
             probs_true = []
             
-            # Itera sobre todas as combinações de estados dos pais
-            # (pgmpy ordena binary: 00, 01, 10, 11...)
             for i in range(combinations):
-                # Conta quantos pais são "True" (1) nessa combinação
-                # (Truque binário para contar bits 1)
                 active_parents = bin(i).count('1')
                 ratio = active_parents / n_parents
                 
-                # Se mais pais são ativos, maior a chance do filho ser ativo (True)
-                prob_true = 0.2 + (0.6 * ratio) # Varia de 20% a 80%
+                prob_true = 0.2 + (0.6 * ratio)
                 prob_false = 1.0 - prob_true
                 
                 probs_false.append(prob_false)
@@ -106,7 +97,6 @@ def create_trained_bayesian_network(relationships, output_file="output/bayesian_
             
         model.add_cpds(cpd)
 
-    # 4. Validação e Salvamento
     try:
         if model.check_model():
             print(f"Modelo validado com sucesso! Salvando em {output_file}...")
